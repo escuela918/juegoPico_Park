@@ -1,24 +1,58 @@
 import { View, Pressable } from "react-native";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { estilos } from "../estilos";
+import { io, Socket } from "socket.io-client";
 
 export default function PantallaEstilo() {
   const [activo, setActivo] = useState<string | null>(null);
+  const [socket, setSocket] = useState<Socket | null>(null);
 
-  const manejarPress = (id: string) => {
-    setActivo(id);
+  const codigoSala = "sala1";
+  const ip = "192.168.0.106"; // 🔥 podés cambiarlo dinámico después
 
-    setTimeout(() => {
-      setActivo(null);
-    }, 300);
+  useEffect(() => {
+    const s = io(`http://${ip}:3000`);
+
+    s.on("connect", () => {
+      console.log("✅ Conectado");
+      s.emit("unirse_sala", codigoSala); // 🔥 CREA EL JUGADOR
+    });
+
+    setSocket(s);
+
+    return () => {
+      s.disconnect();
+    };
+  }, []);
+
+  const presionar = (direccion: string) => {
+    if (!socket) return;
+
+    setActivo(direccion);
+
+    socket.emit("input", {
+      codigo: codigoSala,
+      accion: direccion + "_on",
+    });
+  };
+
+  const soltar = (direccion: string) => {
+    if (!socket) return;
+
+    setActivo(null);
+
+    socket.emit("input", {
+      codigo: codigoSala,
+      accion: direccion + "_off",
+    });
   };
 
   return (
     <View style={estilos.contenedorPrincipal}>
       <View style={estilos.contenedorCruz}>
-
         <Pressable
-          onPress={() => manejarPress("arriba")}
+          onPressIn={() => presionar("arriba")}
+          onPressOut={() => soltar("arriba")}
           style={[
             estilos.cuadradoBase,
             estilos.posicionArriba,
@@ -27,7 +61,8 @@ export default function PantallaEstilo() {
         />
 
         <Pressable
-          onPress={() => manejarPress("izquierda")}
+          onPressIn={() => presionar("izquierda")}
+          onPressOut={() => soltar("izquierda")}
           style={[
             estilos.cuadradoBase,
             estilos.posicionIzquierda,
@@ -36,7 +71,8 @@ export default function PantallaEstilo() {
         />
 
         <Pressable
-          onPress={() => manejarPress("derecha")}
+          onPressIn={() => presionar("derecha")}
+          onPressOut={() => soltar("derecha")}
           style={[
             estilos.cuadradoBase,
             estilos.posicionDerecha,
@@ -45,40 +81,15 @@ export default function PantallaEstilo() {
         />
 
         <Pressable
-          onPress={() => manejarPress("abajo")}
+          onPressIn={() => presionar("abajo")}
+          onPressOut={() => soltar("abajo")}
           style={[
             estilos.cuadradoBase,
             estilos.posicionAbajo,
             activo === "abajo" && { backgroundColor: "#a5d8ff" },
           ]}
         />
-
       </View>
-
-      <Pressable
-        onPress={() => manejarPress("horizontal")}
-        style={[
-          estilos.tarjetaHorizontal,
-          activo === "horizontal" && { backgroundColor: "#a5d8ff" },
-        ]}
-      />
-
-      <Pressable
-        onPress={() => manejarPress("vertical")}
-        style={[
-          estilos.tarjetaVertical,
-          activo === "vertical" && { backgroundColor: "#a5d8ff" },
-        ]}
-      />
-
-      <Pressable
-        onPress={() => manejarPress("vertical2")}
-        style={[
-          estilos.tarjetaVertical,
-          activo === "vertical2" && { backgroundColor: "#a5d8ff" },
-        ]}
-      />
-
     </View>
   );
 }
