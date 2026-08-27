@@ -1,60 +1,241 @@
-import { View, Pressable } from "react-native";
-import { useEffect, useRef, useState } from "react";
-import { io } from "socket.io-client";
+import React, {
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
-export default function PantallaControl({ ip }: { ip: string }) {
-  const socketRef = useRef<any>(null);
-  const [activo, setActivo] = useState<string | null>(null);
-useEffect(() => {
-  if (!ip) return; // ✅ SOLO return vacío
+import {
+  View,
+  Pressable,
+} from "react-native";
 
-  const socket = io(`http://${ip}:3000`);
+import {
+  io,
+  Socket,
+} from "socket.io-client";
 
-  socket.on("connect", () => {
-    console.log("✅ conectado al server");
+// =========================
+// TYPES
+// =========================
+type Props = {
+  ip: string;
+};
 
-    socket.emit("soy_control"); // 🔥 importante
-  });
+export default function PantallaControl({
+  ip,
+}: Props) {
 
-  socketRef.current = socket;
+  const socketRef =
+    useRef<Socket | null>(
+      null
+    );
 
-  return () => {
-    socket.disconnect(); // ✅ cleanup válido
+  const intervalRef =
+  useRef<any>(null);
+
+  const [activo, setActivo] =
+    useState<string | null>(
+      null
+    );
+
+  // =========================
+  // SOCKET
+  // =========================
+  useEffect(() => {
+
+    if (!ip) return;
+
+    const socket =
+      io(`http://${ip}:3000`);
+
+    socket.on(
+      "connect",
+      () => {
+
+        console.log(
+          "✅ conectado"
+        );
+
+        socket.emit(
+          "soy_control"
+        );
+
+      }
+    );
+
+    socketRef.current =
+      socket;
+
+    return () => {
+
+      socket.disconnect();
+
+    };
+
+  }, [ip]);
+
+  // =========================
+  // ENVIAR MOVIMIENTO
+  // =========================
+  const mover = (
+    x: number,
+    y: number
+  ) => {
+
+    socketRef.current?.emit(
+      "mover",
+      {
+        x,
+        y,
+      }
+    );
+
   };
-}, [ip]);
 
+  // =========================
+  // PRESIONAR
+  // =========================
+  const presionar = (
+    dir: string
+  ) => {
 
-  const presionar = (dir: string) => {
     setActivo(dir);
-    socketRef.current?.emit("input", dir + "_on");
+
+    let x = 0;
+    let y = 0;
+
+    // izquierda
+    if (
+      dir === "izquierda"
+    ) x = -1;
+
+    // derecha
+    if (
+      dir === "derecha"
+    ) x = 1;
+
+    // arriba
+    if (
+      dir === "arriba"
+    ) y = -1;
+
+    // abajo
+    if (
+      dir === "abajo"
+    ) y = 1;
+
+    // enviar continuamente
+    intervalRef.current =
+      setInterval(() => {
+
+        mover(x, y);
+
+      }, 16);
+
   };
 
-  const soltar = (dir: string) => {
+  // =========================
+  // SOLTAR
+  // =========================
+  const soltar = () => {
+
     setActivo(null);
-    socketRef.current?.emit("input", dir + "_off");
+
+    mover(0, 0);
+
+    if (
+      intervalRef.current
+    ) {
+
+      clearInterval(
+        intervalRef.current
+      );
+
+    }
+
   };
 
-  const btn = (dir: string) => (
+  // =========================
+  // BOTÓN
+  // =========================
+  const boton = (
+    dir: string
+  ) => (
+
     <Pressable
-      onPressIn={() => presionar(dir)}
-      onPressOut={() => soltar(dir)}
+      onPressIn={() =>
+        presionar(dir)
+      }
+
+      onPressOut={() =>
+        soltar()
+      }
+
       style={{
-        width: 70,
-        height: 70,
-        margin: 5,
-        backgroundColor: activo === dir ? "blue" : "gray",
+        width: 90,
+        height: 90,
+
+        backgroundColor:
+          activo === dir
+            ? "blue"
+            : "gray",
+
+        borderRadius: 20,
       }}
     />
+
   );
 
+  // =========================
+  // RENDER
+  // =========================
   return (
-    <View style={{ flex: 1, justifyContent: "center", alignItems: "center" }}>
-      {btn("arriba")}
-      <View style={{ flexDirection: "row" }}>
-        {btn("izquierda")}
-        {btn("derecha")}
+
+    <View
+      style={{
+        flex: 1,
+
+        justifyContent:
+          "center",
+
+        alignItems:
+          "center",
+
+        backgroundColor:
+          "#111",
+      }}
+    >
+
+      {/* ARRIBA */}
+      {boton("arriba")}
+
+      {/* MEDIO */}
+      <View
+        style={{
+          flexDirection:
+            "row",
+
+          marginVertical: 20,
+        }}
+      >
+
+        {boton("izquierda")}
+
+        <View
+          style={{
+            width: 20,
+          }}
+        />
+
+        {boton("derecha")}
+
       </View>
-      {btn("abajo")}
+
+      {/* ABAJO */}
+      {boton("abajo")}
+
     </View>
+
   );
+
 }

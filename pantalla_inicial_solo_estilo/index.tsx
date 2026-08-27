@@ -8,7 +8,7 @@ export default function PantallaEstilo() {
   const [socket, setSocket] = useState<Socket | null>(null);
 
   const codigoSala = "sala1";
-  const ip = "192.168.0.106"; // 🔥 podés cambiarlo dinámico después
+  const ip = " 10.56.5.93"; // 🔥 podés cambiarlo dinámico después
 
   useEffect(() => {
     const s = io(`http://${ip}:3000`);

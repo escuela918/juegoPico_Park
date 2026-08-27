@@ -2,146 +2,261 @@ const express = require("express");
 const http = require("http");
 const { Server } = require("socket.io");
 const cors = require("cors");
-const os = require("os");
 
 const app = express();
+
 app.use(cors());
+app.use(express.static("public"));
 
 const server = http.createServer(app);
-const io = new Server(server, { cors: { origin: "*" } });
 
-const jugadores = {};
+// =====================
+// SOCKET IO
+// =====================
+const io = new Server(server, {
+  cors: {
+    origin: "*",
+  },
+  transports: ["websocket"],
+});
 
-// 🎨 COLORES ÚNICOS
-const personajesDisponibles = [
-  "celeste.png",
-  "amarillo.png",
-  "gris.png",
-  "rosa.png",
-  "rosita.png",
-  "verde.png",
-];
-// 👥 LIMITE DE JUGADORES
+// =====================
+// ESTADO GLOBAL
+// =====================
+let jugadores = {}; // { socketId: { numero, color, x, y } }
+
 let maxJugadores = 2;
 
-// 🌐 IP AUTOMÁTICA
-function getLocalIP() {
-  const interfaces = os.networkInterfaces();
-  for (const name in interfaces) {
-    for (const net of interfaces[name]) {
-      if (net.family === "IPv4" && !net.internal) {
-        return net.address;
-      }
-    }
-  }
-  return "localhost";
+let nivelSeleccionado = "nivel1";
+
+let estadoJuego = "lobby"; // "lobby" | "juego"
+
+let juegoIniciado = false;
+
+// =====================
+// COLORES POR JUGADOR
+// =====================
+const COLORES = ["#e74c3c", "#3498db", "#2ecc71", "#f1c40f"];
+
+// =====================
+// EMITIR ESTADO
+// =====================
+function emitirEstado() {
+  io.emit("estado_juego", {
+    estado: estadoJuego,
+    nivel: nivelSeleccionado,
+    jugadores: Object.keys(jugadores).length,
+    maxJugadores: maxJugadores,
+  });
 }
 
-// 📡 cambiar cantidad de jugadores
-app.get("/set-jugadores/:num", (req, res) => {
-  maxJugadores = parseInt(req.params.num);
-  res.send("Max jugadores: " + maxJugadores);
-});
+// =====================
+// EMITIR JUGADORES
+// =====================
+function emitirJugadores() {
+  io.emit("estado_jugadores", jugadores);
+}
 
-// 📡 endpoint IP
-app.get("/ip", (req, res) => {
-  res.json({ ip: getLocalIP() });
-});
+// =====================
+// RESETEAR
+// =====================
+function resetJuego() {
+  jugadores = {};
+  maxJugadores = 2;
+  nivelSeleccionado = "nivel1";
+  estadoJuego = "lobby";
+  juegoIniciado = false;
 
-// 🟢 SOCKET
+  console.log("🔄 juego reiniciado");
+
+  emitirEstado();
+  emitirJugadores();
+}
+
+// =====================
+// SIGUIENTE NUMERO LIBRE
+// =====================
+function siguienteNumeroJugador() {
+  const usados = Object.values(jugadores).map((j) => j.numero);
+
+  for (let n = 1; n <= maxJugadores; n++) {
+    if (!usados.includes(n)) return n;
+  }
+
+  return usados.length + 1;
+}
+
+// =====================
+// INICIAR JUEGO
+// =====================
+function intentarIniciarJuego() {
+  const total = Object.keys(jugadores).length;
+
+  // esperar jugadores
+  if (total < maxJugadores) {
+    estadoJuego = "lobby";
+    emitirEstado();
+    return;
+  }
+
+  // ya estaba iniciado, no repetir
+  if (juegoIniciado) return;
+
+  // iniciar
+  estadoJuego = "juego";
+  juegoIniciado = true;
+
+  console.log("🔥 INICIANDO:", nivelSeleccionado, "con", total, "jugadores");
+
+  emitirEstado();
+}
+
+// =====================
+// SOCKETS
+// =====================
 io.on("connection", (socket) => {
   console.log("🟢 conectado:", socket.id);
 
+  // =====================
+  // ESTADO INICIAL
+  // =====================
+  socket.emit("estado_juego", {
+    estado: estadoJuego,
+    nivel: nivelSeleccionado,
+    jugadores: Object.keys(jugadores).length,
+    maxJugadores: maxJugadores,
+  });
+
+  // =====================
+  // PEDIR JUGADORES
+  // =====================
+  socket.on("pedir_jugadores", () => {
+    socket.emit("estado_jugadores", jugadores);
+  });
+
+  // =====================
+  // CONFIG JUGADORES
+  // =====================
+  socket.on("configurar_jugadores", (cantidad) => {
+    // no cambiar si ya inició
+    if (juegoIniciado) return;
+
+    maxJugadores = cantidad;
+
+    console.log("👥 max jugadores:", maxJugadores);
+
+    emitirEstado();
+  });
+
+  // =====================
+  // SELECCIONAR NIVEL
+  // =====================
+  socket.on("seleccionarNivel", (nivel) => {
+    // no cambiar si ya inició
+    if (juegoIniciado) return;
+
+    console.log("🎯 NIVEL:", nivel);
+
+    nivelSeleccionado = nivel;
+
+    emitirEstado();
+  });
+
+  // =====================
+  // JUGADOR ENTRA (desde el control / móvil)
+  // =====================
   socket.on("soy_control", () => {
-    if (Object.keys(jugadores).length >= maxJugadores) {
-      console.log("🚫 sala llena");
+    // juego ya iniciado, no se puede entrar
+    if (juegoIniciado) {
+      socket.emit("sala_llena");
       return;
     }
 
-    const color = coloresDisponibles.shift() || "#ffffff";
+    // sala llena
+    if (Object.keys(jugadores).length >= maxJugadores) {
+      socket.emit("sala_llena");
+      return;
+    }
 
+    // evitar duplicados
+    if (jugadores[socket.id]) {
+      return;
+    }
+
+    // numero y color asignado segun orden de entrada
+    const numero = siguienteNumeroJugador();
+    const color = COLORES[(numero - 1) % COLORES.length];
+
+    // crear jugador
     jugadores[socket.id] = {
-      x: 100 + Math.random() * 300,
-      y: 100,
-      vx: 0,
-      vy: 0,
-      enSuelo: false,
+      numero,
       color,
-      teclas: {
-        arriba: false,
-        izquierda: false,
-        derecha: false,
-      },
+      x: 100 + (numero - 1) * 60,
+      y: 100,
     };
 
-    io.emit("estado", jugadores);
+    console.log(
+      "👥 jugador",
+      numero,
+      "(",
+      socket.id,
+      ") - total:",
+      Object.keys(jugadores).length
+    );
+
+    // confirmarle al control propio que numero le toco
+    socket.emit("tu_jugador", {
+      numero,
+      color,
+      id: socket.id,
+    });
+
+    emitirJugadores();
+    emitirEstado();
+    intentarIniciarJuego();
   });
 
-  socket.on("input", (accion) => {
-    const j = jugadores[socket.id];
-    if (!j) return;
+  // =====================
+  // MOVIMIENTO
+  // =====================
+  socket.on("mover", (input) => {
+    if (!jugadores[socket.id]) return;
 
-    if (accion === "arriba_on") j.teclas.arriba = true;
-    if (accion === "arriba_off") j.teclas.arriba = false;
-
-    if (accion === "izquierda_on") j.teclas.izquierda = true;
-    if (accion === "izquierda_off") j.teclas.izquierda = false;
-
-    if (accion === "derecha_on") j.teclas.derecha = true;
-    if (accion === "derecha_off") j.teclas.derecha = false;
+    io.emit("mover_jugador", {
+      id: socket.id,
+      input,
+    });
   });
 
+  // =====================
+  // DISCONNECT
+  // =====================
   socket.on("disconnect", () => {
     console.log("🔴 desconectado:", socket.id);
 
-    if (jugadores[socket.id]) {
-      coloresDisponibles.push(jugadores[socket.id].color);
+    delete jugadores[socket.id];
+
+    const total = Object.keys(jugadores).length;
+
+    // reset total
+    if (total === 0) {
+      resetJuego();
+      return;
     }
 
-    delete jugadores[socket.id];
-    io.emit("estado", jugadores);
+    // si alguien sale mientras se jugaba, volver al lobby
+    juegoIniciado = false;
+    estadoJuego = "lobby";
+
+    emitirJugadores();
+    emitirEstado();
   });
 });
 
-// 🔁 LOOP
-setInterval(() => {
-  const velocidad = 4;
-  const gravedad = 0.6;
-  const salto = -12;
-
-  const tamaño = 50;
-  const mitad = tamaño / 2;
-  const pisoY = 460;
-
-  const lista = Object.values(jugadores);
-
-  for (const j of lista) {
-    j.vy += gravedad;
-
-    if (j.teclas.izquierda) j.vx = -velocidad;
-    else if (j.teclas.derecha) j.vx = velocidad;
-    else j.vx = 0;
-
-    if (j.teclas.arriba && j.enSuelo) {
-      j.vy = salto;
-      j.enSuelo = false;
-    }
-
-    j.x += j.vx;
-    j.y += j.vy;
-
-    if (j.y + mitad >= pisoY) {
-      j.y = pisoY - mitad;
-      j.vy = 0;
-      j.enSuelo = true;
-    }
-  }
-
-  io.emit("estado", jugadores);
-}, 1000 / 60);
-
-// 🚀 START
+// =====================
+// START
+// =====================
 server.listen(3000, "0.0.0.0", () => {
   console.log("🚀 server listo");
-  console.log("🌐 IP:", getLocalIP());
+  console.log("http://10.56.5.93:3000");
 });
